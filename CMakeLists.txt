@@ -89,7 +89,7 @@ set(LUA_URL https://www.lua.org/ftp/lua-5.4.3.tar.gz)
 include(ExternalProject)
 if (WIN32)
   set(WIN_FOLDER ${CMAKE_CURRENT_LIST_DIR}/windows)
-  ExternalProject_Add(lua
+  ExternalProject_Add(liblua
     PREFIX ${WIN_FOLDER}/lua
     DOWNLOAD_DIR ${WIN_FOLDER}/lua
     SOURCE_DIR ${WIN_FOLDER}/lua
@@ -104,7 +104,7 @@ if (WIN32)
   )
   link_directories(${WIN_FOLDER}/lib)
 else()
-  ExternalProject_Add(lua
+  ExternalProject_Add(liblua
     URL ${LUA_URL}
     CONFIGURE_COMMAND ""
     BUILD_COMMAND make $<IF:$<BOOL:${LINUX}>,linux-readline,guess> MYCFLAGS=-fPIC
@@ -160,15 +160,14 @@ include_directories(
 
 set(LUA_LIB $<IF:$<BOOL:${WIN32}>,lua.lib,liblua.a>)
 
-# These plugins are always build and use for testing
-add_plugin(lua_source LIBS ${LUA_LIB})
-add_dependencies(lua_source lua)
-
-add_plugin(lua_filter LIBS ${LUA_LIB})
-add_dependencies(lua_filter lua)
-
-add_plugin(lua_sink LIBS ${LUA_LIB})
-add_dependencies(lua_sink lua)
+# One plugin file providing source, filter and sink drivers
+add_plugin(lua LIBS ${LUA_LIB})
+add_dependencies(lua liblua)
+if(TARGET lua_main)
+  add_dependencies(lua_main liblua)
+  # the test executable is named `lua`: don't install it over the Lua interpreter
+  list(REMOVE_ITEM TARGET_LIST lua_main)
+endif()
 
 
 # INSTALL ######################################################################

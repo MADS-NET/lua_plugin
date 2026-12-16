@@ -1,8 +1,16 @@
-# Lua plugins for MADS
+# Lua plugin for MADS
 
-This is a collection of plugins for [MADS](https://github.com/MADS-NET/MADS). The project creates the plugins `lua_source.plugin`, `lua_filter.plugin`, and `lua_sink.plugin`.
+This is a plugin for [MADS](https://github.com/MADS-NET/MADS). The project creates a single multi-kind plugin, `lua.plugin`, that works as a source, a filter or a sink depending on the MADS agent that loads it:
 
-The plugins provide an interface to [Lua](https://lua.org) scripts, allowing you to run Lua scripts from MADS.
+```bash
+mads source lua.plugin -n lua_source
+mads filter lua.plugin -n lua_filter
+mads sink   lua.plugin -n lua_sink
+```
+
+The agent name (`-n`) selects the INI section; without it, every kind would read the same `[lua]` section.
+
+The plugin provides an interface to [Lua](https://lua.org) scripts, allowing you to run Lua scripts from MADS.
 
 > This plugin has been updated for MADS v3
 
@@ -37,7 +45,7 @@ cmake --install build --config Release
 
 ## INI settings
 
-The plugin supports the following settings in the INI file:
+The plugin supports the following settings in the INI file, in the section named after the agent (the examples use the names given above):
 
 ```ini
 [lua_source]
@@ -71,8 +79,16 @@ In the last two cases, the script is searched in the following directories, in t
 
 Note that the **executable file is typically the MADS plugin loader**.
 
-All settings are optional; if omitted, the default values are used. Note, however, that the section `[lua_xxx]` is mandatory (and can be empty).
+All settings are optional; if omitted, the default values are used. The defaults for `script_file` are `source.lua`, `filter.lua` and `sink.lua`, respectively, depending on the kind. Note, however, that the agent section is mandatory (and can be empty).
 
+
+## Testing
+
+The plugin file can be run directly (on Linux and Windows, run the `lua` executable built alongside it), choosing the kind to test and optionally a script:
+
+```bash
+./build/lua.plugin source|filter|sink [script_file]
+```
 
 ## Lua details
 
@@ -82,15 +98,15 @@ The Lua script has available the [JSON library](https://github.com/rxi/json.lua)
 
 The Lua script defines the table `MADS` with the fields `data` and `topic`. These fields are automatically updated by the plugin upon receiving a new payload.
 
-### Source plugin (`lua_source.plugin`)
+### Source (`mads source lua.plugin`)
 
 The Lua script **must implement** the function `MADS:get_output()`, which is called by the plugin obtaining a new payload. The function must return a JSON-formatted string (use `json.encode(self.data)`).
 
-### Filter plugin (`lua_filter.plugin`)
+### Filter (`mads filter lua.plugin`)
 
 The Lua script **must implement** the function `MADS:process()`, which is called by the plugin for each payload. The function must return a JSON-formatted string (use `json.encode(self.data)`).
 
-### Sink plugin (`lua_sink.plugin`)
+### Sink (`mads sink lua.plugin`)
 
 The Lua script **must implement** the function `MADS:deal_with_data()`, which is called by the plugin for each payload. The function must return nothing.
 
