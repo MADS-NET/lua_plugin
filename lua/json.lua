@@ -104,9 +104,10 @@ end
 
 
 local function encode_number(val)
-  -- Check for NaN, -inf and inf
+  -- NaN, -inf and inf have no JSON form: null (as nlohmann::json writes them),
+  -- since siglua getters return NaN before they have enough samples
   if val ~= val or val <= -math.huge or val >= math.huge then
-    error("unexpected number value '" .. tostring(val) .. "'")
+    return "null"
   end
   return string.format("%.14g", val)
 end

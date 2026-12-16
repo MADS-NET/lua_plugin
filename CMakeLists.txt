@@ -35,7 +35,7 @@ message(STATUS "CMAKE_BUILD_TYPE: ${CMAKE_BUILD_TYPE}")
 message(STATUS "CMAKE_INSTALL_PREFIX: ${CMAKE_INSTALL_PREFIX}") 
 
 # PROJECT SETTINGS #############################################################
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(SRC_DIR ${CMAKE_CURRENT_LIST_DIR}/src)
 
@@ -61,7 +61,17 @@ FetchContent_Declare(json
   DOWNLOAD_EXTRACT_TIMESTAMP TRUE
 )
 
-FetchContent_MakeAvailable(pugg json)
+# siglua: signal processing for Lua, the same library as the MADS dashboard's
+# scripts. It also builds the Lua 5.4 interpreter library (siglua_liblua) the
+# plugin links against.
+FetchContent_Declare(siglua
+  GIT_REPOSITORY https://github.com/pbosetti/siglua.git
+  GIT_TAG        v1.0.1
+  GIT_SHALLOW    TRUE
+  EXCLUDE_FROM_ALL
+)
+
+FetchContent_MakeAvailable(pugg json siglua)
 
 FetchContent_Populate(plugin 
   GIT_REPOSITORY https://github.com/pbosetti/mads_plugin.git
@@ -83,39 +93,6 @@ add_definitions(-DINSTALL_PREFIX="${CMAKE_INSTALL_PREFIX}")
 
 if(NOT WIN32)
   add_compile_options(-Wno-unknown-warning-option)
-endif()
-
-set(LUA_URL https://www.lua.org/ftp/lua-5.4.3.tar.gz)
-include(ExternalProject)
-if (WIN32)
-  set(WIN_FOLDER ${CMAKE_CURRENT_LIST_DIR}/windows)
-  ExternalProject_Add(liblua
-    PREFIX ${WIN_FOLDER}/lua
-    DOWNLOAD_DIR ${WIN_FOLDER}/lua
-    SOURCE_DIR ${WIN_FOLDER}/lua
-    BINARY_DIR ${WIN_FOLDER}/lua-build
-    STAMP_DIR ${WIN_FOLDER}/stamp
-    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-    URL ${LUA_URL}
-    PATCH_COMMAND ${CMAKE_COMMAND} -E copy ${WIN_FOLDER}/CMakeLists.txt ${WIN_FOLDER}/lua/CMakeLists.txt
-  )
-  include_directories(
-    ${WIN_FOLDER}/lua/src
-  )
-  link_directories(${WIN_FOLDER}/lib)
-else()
-  ExternalProject_Add(liblua
-    URL ${LUA_URL}
-    CONFIGURE_COMMAND ""
-    BUILD_COMMAND make $<IF:$<BOOL:${LINUX}>,linux-readline,guess> MYCFLAGS=-fPIC
-    BUILD_IN_SOURCE TRUE
-    INSTALL_COMMAND make install INSTALL_TOP=${CMAKE_BINARY_DIR}/lua
-    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-  )
-  include_directories(
-    ${CMAKE_BINARY_DIR}/lua/include
-  )
-  link_directories(${CMAKE_BINARY_DIR}/lua/lib)
 endif()
 
 # MACROS #######################################################################
@@ -158,16 +135,10 @@ include_directories(
   ${sol2_SOURCE_DIR}/include
 )
 
-set(LUA_LIB $<IF:$<BOOL:${WIN32}>,lua.lib,liblua.a>)
-
 # One plugin file providing source, filter and sink drivers
-add_plugin(lua LIBS ${LUA_LIB})
-add_dependencies(lua liblua)
-if(TARGET lua_main)
-  add_dependencies(lua_main liblua)
-  # the test executable is named `lua`: don't install it over the Lua interpreter
-  list(REMOVE_ITEM TARGET_LIST lua_main)
-endif()
+add_plugin(lua LIBS siglua_lua)
+# the test executable is named `lua`: don't install it over the Lua interpreter
+list(REMOVE_ITEM TARGET_LIST lua_main)
 
 
 # INSTALL ######################################################################

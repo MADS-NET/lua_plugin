@@ -18,10 +18,6 @@
 // clang-format off
 #include <fstream>
 #include <filesystem>
-#include <lua.hpp>
-#include <lualib.h>
-#include <lauxlib.h>
-#include <sol/sol.hpp>
 #include "utils.hpp"
 // clang-format on
 
@@ -54,7 +50,10 @@ public:
       out["agent_id"] = _agent_id;
 
     try {
-      out["payload"] = json::parse(_get_output(_self));
+      sol::object r = _get_output(_self);
+      if (r.get_type() == sol::type::lua_nil) // nothing to publish this tick
+        return return_type::retry;
+      out["payload"] = result_to_json(r);
     } catch (exception &e) {
       cerr << "Error: " << e.what() << endl;
       return return_type::error;
@@ -79,7 +78,7 @@ public:
   };
 
 private:
-  function<string(sol::table)> _get_output;
+  function<sol::object(sol::table)> _get_output;
 };
 
 /*
@@ -98,7 +97,7 @@ public:
                         vector<unsigned char> const *blob = nullptr) override {
     _lua["MADS"]["topic"] = topic;
     try {
-      _lua["MADS"]["data"] = MADS::to_table(_lua, input);
+      _lua["MADS"]["data"] = MADS::to_lua(_lua, input);
     } catch (exception &e) {
       cerr << "Error: " << e.what() << endl;
       return return_type::error;
@@ -114,7 +113,10 @@ public:
       out["agent_id"] = _agent_id;
 
     try {
-      out["payload"] = json::parse(_process(_self));
+      sol::object r = _process(_self);
+      if (r.get_type() == sol::type::lua_nil) // nothing to publish for this input
+        return return_type::retry;
+      out["payload"] = result_to_json(r);
     } catch (exception &e) {
       cerr << "Error: " << e.what() << endl;
       return return_type::error;
@@ -139,7 +141,7 @@ public:
   };
 
 private:
-  function<string(sol::table)> _process;
+  function<sol::object(sol::table)> _process;
 };
 
 /*
@@ -158,7 +160,7 @@ public:
                         vector<unsigned char> const *blob = nullptr) override {
     _lua["MADS"]["topic"] = topic;
     try {
-      _lua["MADS"]["data"] = MADS::to_table(_lua, input);
+      _lua["MADS"]["data"] = MADS::to_lua(_lua, input);
       _deal_with_data(_self);
     } catch (exception &e) {
       cerr << "Error: " << e.what() << endl;
@@ -215,6 +217,8 @@ int main(int argc, char const *argv[]) {
 
   input = {{"AX", 1}, {"AY", 2}, {"AZ", 3}};
   input["ary"] = json::array({1, 2.7, 3});
+  input["mat"] = json::array({json::array({1, 2}), json::array({3, 4})});
+  input["timestamp"] = {{"$date", "2026-12-16T10:00:00.5Z"}};
 
   if (mode == "source") {
     LuaSourcePlugin plugin;
@@ -228,6 +232,16 @@ int main(int argc, char const *argv[]) {
     if (plugin.load_data(input, "test_topic") != return_type::success ||
         plugin.process(output) != return_type::success)
       return 1;
+    // a script returning nil publishes nothing
+    json out2;
+    auto rt = plugin.load_data(input, "test_topic") == return_type::success
+                  ? plugin.process(out2)
+                  : return_type::error;
+    if (rt != return_type::success && rt != return_type::retry)
+      return 1;
+    cout << "Second call: "
+         << (rt == return_type::retry ? "retry (script returned nil)" : "success")
+         << endl;
   } else if (mode == "sink") {
     LuaSinkPlugin plugin;
     plugin.set_params(params);
