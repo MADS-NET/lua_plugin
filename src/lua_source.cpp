@@ -94,7 +94,7 @@ private:
                 |___/
 Enable the class as plugin
 */
-INSTALL_SOURCE_DRIVER(LuaSourcePlugin, json)
+MADS_REGISTER_PLUGINS(LuaSourcePlugin)
 
 
 /*

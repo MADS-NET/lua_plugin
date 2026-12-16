@@ -105,7 +105,7 @@ private:
                 |___/
 Enable the class as plugin
 */
-INSTALL_FILTER_DRIVER(LuaFilterPlugin, json, json);
+MADS_REGISTER_PLUGINS(LuaFilterPlugin);
 
 /*
                   _

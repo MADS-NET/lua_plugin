@@ -93,7 +93,7 @@ private:
                 |___/                                      
 Enable the class as plugin 
 */
-INSTALL_SINK_DRIVER(LuaSinkPlugin, json)
+MADS_REGISTER_PLUGINS(LuaSinkPlugin)
 
 
 /*

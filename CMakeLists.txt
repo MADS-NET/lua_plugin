@@ -12,10 +12,14 @@
 # NOTICE: MADS Version 1.0.3
 cmake_minimum_required(VERSION 3.28)
 set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
-project(script VERSION 1.0.3 LANGUAGES CXX)
-if(CMAKE_BUILD_TYPE STREQUAL "")
-  set(CMAKE_BUILD_TYPE "Release" CACHE STRING "Choose the type of build." FORCE)
+# Release by default. This must come before project(): there, single-config
+# generators with MSVC already initialize CMAKE_BUILD_TYPE to Debug, and a
+# Debug plugin cannot share std::string/json objects with a Release MADS
+# (different C runtimes).
+if(NOT DEFINED CMAKE_BUILD_TYPE AND NOT DEFINED CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE "Release" CACHE STRING "Choose the type of build.")
 endif()
+project(script VERSION 1.0.3 LANGUAGES CXX)
 if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
   execute_process(
     COMMAND mads -p
@@ -45,7 +49,7 @@ include(FetchContent)
 # pugg is for the plugin system
 FetchContent_Declare(pugg 
   GIT_REPOSITORY https://github.com/pbosetti/pugg.git
-  GIT_TAG        1.1.0
+  GIT_TAG        1.2.0
   GIT_SHALLOW    TRUE
   EXCLUDE_FROM_ALL
 )
@@ -53,7 +57,7 @@ FetchContent_Declare(pugg
 set(BUILD_TESTING OFF CACHE INTERNAL "")
 set(JSON_BuildTests OFF CACHE INTERNAL "")
 FetchContent_Declare(json
-  URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
+  URL https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz
   DOWNLOAD_EXTRACT_TIMESTAMP TRUE
 )
 
@@ -61,7 +65,7 @@ FetchContent_MakeAvailable(pugg json)
 
 FetchContent_Populate(plugin 
   GIT_REPOSITORY https://github.com/pbosetti/mads_plugin.git
-  GIT_TAG        v2.3-P7
+  GIT_TAG        v2.6-P9
   GIT_SHALLOW    TRUE
 )
 
