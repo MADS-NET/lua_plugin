@@ -52,6 +52,7 @@ public:
 
     try {
       sol::object r = _method(_self);
+      next_loop_duration = loop_duration();
       if (r.get_type() == sol::type::lua_nil) // nothing to publish this tick
         return return_type::retry;
       out["payload"] = result_to_json(r);
@@ -112,6 +113,7 @@ public:
 
     try {
       sol::object r = _method(_self);
+      next_loop_duration = loop_duration();
       if (r.get_type() == sol::type::lua_nil) // nothing to publish for this input
         return return_type::retry;
       out["payload"] = result_to_json(r);
@@ -254,13 +256,15 @@ int main(int argc, char const *argv[]) {
     };
     write("function MADS:process() return {v = 1} end");
     LuaFilterPlugin plugin;
-    plugin.set_params({{"script_file", f.string()}, {"hot_reload", true}});
+    plugin.set_params(
+        {{"script_file", f.string()}, {"hot_reload", true}, {"gain", 4}});
     write("function MADS:process( return {v = 2} end"); // syntax error
     bool ok = run(plugin) == 1;
     write("function MADS:proc() return {v = 3} end"); // no MADS:process()
     ok = ok && run(plugin) == 1;
-    write("x = 4 function MADS:process() return {v = x} end");
-    ok = ok && run(plugin) == 4;
+    write("function MADS:set_params(p) x = p.gain end "
+          "function MADS:process() self.next_loop_duration = 20 return {v = x} end");
+    ok = ok && run(plugin) == 4 && plugin.next_loop_duration.count() == 20;
     filesystem::remove(f);
     cout << "Hot reload: " << (ok ? "ok" : "FAILED") << endl;
     return ok ? 0 : 1;

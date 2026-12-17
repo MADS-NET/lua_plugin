@@ -105,6 +105,10 @@ The Lua script defines the table `MADS` with the fields `data` and `topic`. Thes
 
 `MADS:time()` returns the time of the current message in UTC seconds since the epoch, parsed from its `timestamp` field, or `nil` if the message has none.
 
+If the script defines the optional function `MADS:set_params(params)`, the plugin calls it once the script is loaded (and again after each hot reload), with the agent's settings as a table: the keys of its INI section, plus `agent_name`, `prefix` and the defaults above. An error raised in it is fatal at startup, and rejects the new script on a hot reload.
+
+In a source or a filter, the script can set `self.next_loop_duration` (milliseconds) to change the duration of the next loop iterations, as the C++ member `next_loop_duration`: it stays in effect until changed, and 0 or `nil` means the configured period. As for C++ plugins, it is ignored after a tick that returns `nil` (`retry`).
+
 ### Source (`mads source lua.plugin`)
 
 The Lua script **must implement** the function `MADS:get_output()`, which is called by the plugin obtaining a new payload. The function must return a JSON-formatted string (use `json.encode(self.data)`), a table (encoded with `json.encode`), or `nil` to publish nothing in this tick.

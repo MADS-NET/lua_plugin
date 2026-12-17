@@ -117,6 +117,7 @@ class LuaPlugin {
 
 protected:
   void prepare_paths(json &params) {
+    _settings = params;
     _hot_reload = params.value("hot_reload", false);
     for (auto &path : params["search_paths"]) {
       _default_paths.push_back(filesystem::path(path.get<string>()));
@@ -223,6 +224,23 @@ end
       throw runtime_error("the script " + _script_file +
                           " must define a function named MADS:" +
                           _method_name + "()");
+    // optional MADS:set_params(settings), as the C++ callback
+    sol::table mads = lua["MADS"];
+    sol::object set_params = mads["set_params"];
+    if (set_params.get_type() == sol::type::function) {
+      sol::protected_function_result r = set_params.as<sol::protected_function>()(
+          mads, MADS::to_lua(lua, _settings));
+      if (!r.valid())
+        throw runtime_error(string("MADS:set_params() failed: ") +
+                            r.get<sol::error>().what());
+    }
+  }
+
+  // MADS.next_loop_duration (ms), as the C++ member: unset or 0 means the
+  // configured period
+  chrono::milliseconds loop_duration() {
+    return chrono::milliseconds(
+        max(0LL, (long long)_self.get_or("next_loop_duration", 0.0)));
   }
 
   void bind() {
@@ -243,6 +261,7 @@ end
   sol::table _self;
   sol::function _method; // MADS:<_method_name>(), the kind's callback
   string _method_name;
+  json _settings; // passed to MADS:set_params()
   bool _hot_reload = false;
   filesystem::file_time_type _mtime;
   string _script_file;
