@@ -9,6 +9,7 @@ extern "C" {
 #include <lualib.h>
 }
 #include <sol/sol.hpp>
+#include "embedded_lua.hpp"
 
 #if defined(_WIN32)
 #include <Shlwapi.h>
@@ -116,6 +117,7 @@ class LuaPlugin {
 
 protected:
   void prepare_paths(json &params) {
+    _hot_reload = params.value("hot_reload", false);
     for (auto &path : params["search_paths"]) {
       _default_paths.push_back(filesystem::path(path.get<string>()));
     }
@@ -127,20 +129,66 @@ protected:
     }
   }
 
-  void prepare_lua(string method = "") {
-    _lua.open_libraries(sol::lib::base, sol::lib::package, sol::lib::string,
-                        sol::lib::table, sol::lib::math, sol::lib::string,
-                        sol::lib::os, sol::lib::io);
+  void prepare_lua(string method) {
+    _method_name = method;
+    try {
+      load_script(_lua);
+    } catch (exception &e) {
+      cerr << "Error: " << e.what() << endl;
+      exit(EXIT_FAILURE);
+    }
+    bind();
+    error_code ec;
+    _mtime = filesystem::last_write_time(_script_file, ec);
+  }
+
+  // With hot_reload, a changed script replaces the running one, with a fresh
+  // Lua state, only if it loads and defines MADS:<method>(); otherwise the
+  // previous script keeps running
+  void maybe_reload() {
+    if (!_hot_reload)
+      return;
+    error_code ec;
+    auto mtime = filesystem::last_write_time(_script_file, ec);
+    if (ec || mtime == _mtime) // missing while an editor saves: retry later
+      return;
+    _mtime = mtime;
+    sol::state fresh;
+    try {
+      load_script(fresh);
+    } catch (exception &e) {
+      cerr << "Error: hot reload of " << _script_file
+           << " failed, keeping the previous script: " << e.what() << endl;
+      return;
+    }
+    // drop the references into the old state before closing it
+    _method = sol::function();
+    _self = sol::table();
+    _lua = std::move(fresh);
+    bind();
+    cerr << "Reloaded " << _script_file << endl;
+  }
+
+  // Set up lua and run the script in it: throws on a syntax or runtime error,
+  // or if the script does not define MADS:<_method_name>()
+  void load_script(sol::state &lua) {
+    lua.open_libraries(sol::lib::base, sol::lib::package, sol::lib::string,
+                       sol::lib::table, sol::lib::math, sol::lib::string,
+                       sol::lib::os, sol::lib::io);
     // global `sig`, registered as the MADS dashboard does
-    luaL_requiref(_lua.lua_state(), "sig", luaopen_siglua, 1);
-    lua_pop(_lua.lua_state(), 1);
+    luaL_requiref(lua.lua_state(), "sig", luaopen_siglua, 1);
+    lua_pop(lua.lua_state(), 1);
     for (auto &path : _default_paths) {
       if (!path.is_absolute()) {
         path = MADS::exec_dir() / path;
       }
-      LUA_ADD_PATH(_lua, path.string() + "/?.lua");
+      LUA_ADD_PATH(lua, path.string() + "/?.lua");
     }
-    _lua.script(R"END(
+    // built-in libraries: preload wins over files with the same name
+    for (auto &[name, src] : embedded_lua)
+      lua["package"]["preload"][name] =
+          lua.load(src, string("=") + name).get<sol::function>();
+    lua.script(R"END(
 json = require("json")
 MADS = {}
 -- sample time of the current message in UTC seconds, like `t` in dashboard
@@ -170,21 +218,16 @@ function MADS.dump(o)
   end
 end
     )END");
-    try {
-      _lua.script_file(_script_file);
-    } catch (sol::error &e) {
-      cerr << "Error: " << e.what() << endl;
-      exit(EXIT_FAILURE);
-    }
+    lua.script_file(_script_file);
+    if (lua["MADS"][_method_name].get_type() != sol::type::function)
+      throw runtime_error("the script " + _script_file +
+                          " must define a function named MADS:" +
+                          _method_name + "()");
+  }
+
+  void bind() {
     _self = _lua["MADS"];
-    if (method != "" && !_self[method].valid()) {
-      cerr << "Error: the script " << _script_file
-           << " must define a function named MADS:" << method
-           << "() that returns"
-              " a valid JSON string"
-           << endl;
-      exit(EXIT_FAILURE);
-    }
+    _method = _self[_method_name];
   }
 
   // a script's result: a JSON string, or a table encoded with json.encode
@@ -198,6 +241,10 @@ end
 
   sol::state _lua;
   sol::table _self;
+  sol::function _method; // MADS:<_method_name>(), the kind's callback
+  string _method_name;
+  bool _hot_reload = false;
+  filesystem::file_time_type _mtime;
   string _script_file;
   filesystem::path _script_path;
   // those are the defauilt paths where the script can be found

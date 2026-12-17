@@ -1,0 +1,20 @@
+# Noisy signal -> low-pass filter -> zero-crossing printer, all with lua.plugin
+# Build the plugin first (cmake -Bbuild && cmake --build build), then, from
+# this folder: mads director
+# Paths are relative to this folder (the default workdir).
+
+[broker]
+command = "mads broker -s mads.ini"
+relaunch = true
+
+[lua_source] # 100 Hz noisy sine, on topic lua_source
+command = "mads source ../build/lua.plugin -n lua_source"
+after = "broker"
+
+[lua_filter] # 4th order Butterworth low-pass, on topic lua_filter
+command = "mads filter ../build/lua.plugin -n lua_filter"
+after = "broker"
+
+[lua_sink] # prints a line at each zero crossing of the filtered signal
+command = "mads sink ../build/lua.plugin -n lua_sink"
+after = "broker"

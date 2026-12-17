@@ -79,6 +79,8 @@ In the last two cases, the script is searched in the following directories, in t
 
 Note that the **executable file is typically the MADS plugin loader**.
 
+With `hot_reload = true` (default `false`), the plugin checks the script's modification time at each call and, when it changed, reloads it: the new script runs in a fresh Lua state (all Lua variables are reset) and replaces the running one only if it loads without errors and defines the function required by the plugin kind (see below). Otherwise the error is printed and the previous script keeps running, until the next save.
+
 All settings are optional; if omitted, the default values are used. The defaults for `script_file` are `source.lua`, `filter.lua` and `sink.lua`, respectively, depending on the kind. Note, however, that the agent section is mandatory (and can be empty).
 
 
@@ -88,13 +90,14 @@ The plugin file can be run directly (on Linux and Windows, run the `lua` executa
 
 ```bash
 ./build/lua.plugin source|filter|sink [script_file]
+./build/lua.plugin reload   # hot reload self-check
 ```
 
 ## Lua details
 
 The lua script has the package search list set to the same directories above detailed, where lua scripts are loaded. If you need an additional library or scripts, just put it in one of those dirs and require it.
 
-The Lua script has available the [JSON library](https://github.com/rxi/json.lua), loaded as `json`. NaN and infinite numbers are encoded as `null`.
+The Lua script has available the [JSON library](https://github.com/rxi/json.lua), loaded as `json`. It is built into the plugin, together with ansicolors (below), so neither needs to be installed; a file with the same name in the search paths is ignored. NaN and infinite numbers are encoded as `null`.
 
 The Lua script also has the global `sig`, the [siglua](https://github.com/pbosetti/siglua) signal-processing library (statistics, drift and change detection, IIR/FIR filters, FFT, STFT, Welch PSD, event detection, three-phase analysis). See the siglua README for the API.
 
@@ -114,7 +117,7 @@ The Lua script **must implement** the function `MADS:process()`, which is called
 
 The Lua script **must implement** the function `MADS:deal_with_data()`, which is called by the plugin for each payload. The function must return nothing.
 
-Note that the library [ansicolors](https://github.com/kikito/ansicolors.lua) is available (but not loaded by default). If you need it, just require it in your script as `local col = require("ansicolors")`.
+Note that the library [ansicolors](https://github.com/kikito/ansicolors.lua) is built in (but not loaded by default). If you need it, just require it in your script as `local col = require("ansicolors")`.
 
 
 ## From a MADS dashboard script to a filter

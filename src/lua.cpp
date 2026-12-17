@@ -44,13 +44,14 @@ public:
 
   return_type get_output(json &out,
                          vector<unsigned char> *blob = nullptr) override {
+    maybe_reload();
     out.clear();
 
     if (!_agent_id.empty())
       out["agent_id"] = _agent_id;
 
     try {
-      sol::object r = _get_output(_self);
+      sol::object r = _method(_self);
       if (r.get_type() == sol::type::lua_nil) // nothing to publish this tick
         return return_type::retry;
       out["payload"] = result_to_json(r);
@@ -70,15 +71,11 @@ public:
 
     prepare_paths(_params);
     prepare_lua("get_output");
-    _get_output = _self["get_output"];
   }
 
   map<string, string> info() override {
     return {{"script_file", _script_file}};
   };
-
-private:
-  function<sol::object(sol::table)> _get_output;
 };
 
 /*
@@ -95,6 +92,7 @@ public:
 
   return_type load_data(json const &input, string topic = "",
                         vector<unsigned char> const *blob = nullptr) override {
+    maybe_reload(); // before setting data, so the new script sees it
     _lua["MADS"]["topic"] = topic;
     try {
       _lua["MADS"]["data"] = MADS::to_lua(_lua, input);
@@ -113,7 +111,7 @@ public:
       out["agent_id"] = _agent_id;
 
     try {
-      sol::object r = _process(_self);
+      sol::object r = _method(_self);
       if (r.get_type() == sol::type::lua_nil) // nothing to publish for this input
         return return_type::retry;
       out["payload"] = result_to_json(r);
@@ -133,15 +131,11 @@ public:
 
     prepare_paths(_params);
     prepare_lua("process");
-    _process = _self["process"];
   }
 
   map<string, string> info() override {
     return {{"script_file", _script_file}};
   };
-
-private:
-  function<sol::object(sol::table)> _process;
 };
 
 /*
@@ -158,10 +152,11 @@ public:
 
   return_type load_data(json const &input, string topic = "",
                         vector<unsigned char> const *blob = nullptr) override {
+    maybe_reload(); // before setting data, so the new script sees it
     _lua["MADS"]["topic"] = topic;
     try {
       _lua["MADS"]["data"] = MADS::to_lua(_lua, input);
-      _deal_with_data(_self);
+      _method(_self);
     } catch (exception &e) {
       cerr << "Error: " << e.what() << endl;
       return return_type::error;
@@ -177,15 +172,11 @@ public:
 
     prepare_paths(_params);
     prepare_lua("deal_with_data");
-    _deal_with_data = _self["deal_with_data"];
   }
 
   map<string, string> info() override {
     return {{"script_file", _script_file}};
   };
-
-private:
-  function<void(sol::table)> _deal_with_data;
 };
 
 /*
@@ -208,6 +199,7 @@ MADS_REGISTER_PLUGINS(LuaSourcePlugin, LuaFilterPlugin, LuaSinkPlugin)
 
 For testing purposes, when directly executing the plugin:
   lua.plugin <source|filter|sink> [script_file]
+  lua.plugin reload     (hot reload self-check)
 */
 int main(int argc, char const *argv[]) {
   string mode = argc > 1 ? argv[1] : "";
@@ -247,9 +239,34 @@ int main(int argc, char const *argv[]) {
     plugin.set_params(params);
     return plugin.load_data(input, "test_topic") == return_type::success ? 0
                                                                          : 1;
+  } else if (mode == "reload") { // hot reload self-check
+    auto f = filesystem::temp_directory_path() / "lua_plugin_reload.lua";
+    auto mtime = filesystem::file_time_type::clock::now();
+    auto write = [&](string body) {
+      ofstream(f) << body;
+      filesystem::last_write_time(f, mtime += 1s); // a new mtime at each write
+    };
+    auto run = [&](LuaFilterPlugin &p) {
+      json o;
+      p.load_data(input, "test_topic");
+      p.process(o);
+      return o["payload"]["v"];
+    };
+    write("function MADS:process() return {v = 1} end");
+    LuaFilterPlugin plugin;
+    plugin.set_params({{"script_file", f.string()}, {"hot_reload", true}});
+    write("function MADS:process( return {v = 2} end"); // syntax error
+    bool ok = run(plugin) == 1;
+    write("function MADS:proc() return {v = 3} end"); // no MADS:process()
+    ok = ok && run(plugin) == 1;
+    write("x = 4 function MADS:process() return {v = x} end");
+    ok = ok && run(plugin) == 4;
+    filesystem::remove(f);
+    cout << "Hot reload: " << (ok ? "ok" : "FAILED") << endl;
+    return ok ? 0 : 1;
   } else {
-    cerr << "Usage: " << argv[0] << " <source|filter|sink> [script_file]"
-         << endl;
+    cerr << "Usage: " << argv[0]
+         << " <source|filter|sink> [script_file] | reload" << endl;
     return 1;
   }
   cout << "Output: " << output.dump(2) << endl;
